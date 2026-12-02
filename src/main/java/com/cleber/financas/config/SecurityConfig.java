@@ -3,7 +3,10 @@ package com.cleber.financas.config;
 import java.util.List;
 
 import com.cleber.financas.security.SecurityUserDetailsService;
+
+import org.hibernate.envers.Audited;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,21 +30,22 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.cleber.financas.security.JwtAuthenticationFilter;
 import com.cleber.financas.security.ratelimit.LoginLimiteTentativasFilter;
+import com.cleber.financas.service.JwtService;
+import org.springframework.web.filter.CorsFilter;
 
 /** Contexto **/
 
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
+    // @Autowired
+	private JwtAuthenticationFilter jwtAuthenticationFilter;
 
-	private final JwtAuthenticationFilter jwtAuthenticationFilter;
-	private final SecurityUserDetailsService usuarioDetailsService;
-	private final LoginLimiteTentativasFilter loginRateLimitFilter;
+    private final SecurityUserDetailsService usuarioDetailsService;
 
-    @Value("${app.cors.allowed-origins}")
-    private List<String> allowedOrigins;
+    private final LoginLimiteTentativasFilter loginRateLimitFilter;
 
-	public SecurityConfig(
+    public SecurityConfig(
 			JwtAuthenticationFilter jwtAuthenticationFilter,
 			SecurityUserDetailsService usuarioDetailsService,
 			LoginLimiteTentativasFilter loginRateLimitFilter
@@ -51,6 +55,11 @@ public class SecurityConfig {
 			this.usuarioDetailsService = usuarioDetailsService;
 			this.loginRateLimitFilter = loginRateLimitFilter;
 	}
+
+    // @Bean
+    // public JwtAuthenticationFilter jwtAuthenticationFilter() {
+    //     return new JwtAuthenticationFilter(jwtService, usuarioDetailsService);
+    // }
 
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -73,6 +82,9 @@ public class SecurityConfig {
     // public PasswordEncoder passwordEncoder() {
     //     return new Argon2PasswordEncoder(16, 32, 1, 1 << 16, 3);
     // }
+
+    @Value("${app.cors.allowed-origins}")
+    private List<String> allowedOrigins;
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -107,7 +119,7 @@ public class SecurityConfig {
                     /**qualquer outra requisicao deve estar autenticado**/
 					.anyRequest().authenticated()
 				)
-
+                /**antes do filtro do spring security**/
 				.addFilterBefore(loginRateLimitFilter,
                         UsernamePasswordAuthenticationFilter.class)
 				.addFilterBefore(jwtAuthenticationFilter,
@@ -135,6 +147,7 @@ public class SecurityConfig {
 
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
+//        List<String> all = List.of("*"); //metodos
         CorsConfiguration configuration = new CorsConfiguration();
         configuration.setAllowedOrigins((allowedOrigins));
         configuration.setAllowedMethods(
