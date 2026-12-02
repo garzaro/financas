@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.lenient;
@@ -31,7 +30,7 @@ import org.springframework.data.redis.core.SetOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
-import com.cleber.financas.api.dto.RefreshDadosToken;
+import com.cleber.financas.api.dto.DadosRefreshToken;
 import com.cleber.financas.exception.InvalidRefreshTokenException;
 import com.cleber.financas.exception.RefreshTokenReuseException;
 import com.cleber.financas.model.entity.Usuario;
@@ -48,11 +47,11 @@ class RefreshTokenServiceTest {
     private static final long GRACE_MS = 30_000L;
 
     @Mock
-    private RedisTemplate<String, RefreshDadosToken> tokenTemplate;
+    private RedisTemplate<String, DadosRefreshToken> tokenTemplate;
     @Mock
     private StringRedisTemplate setTemplate;
     @Mock
-    private ValueOperations<String, RefreshDadosToken> valueOps;
+    private ValueOperations<String, DadosRefreshToken> valueOps;
     @Mock
     private SetOperations<String, String> setOps;
     @Mock
@@ -73,6 +72,7 @@ class RefreshTokenServiceTest {
 
         lenient().when(tokenTemplate.opsForValue()).thenReturn(valueOps);
         lenient().when(setTemplate.opsForSet()).thenReturn(setOps);
+        lenient().doReturn(serializer()).when(tokenTemplate).getValueSerializer();
     }
 
     @Test
@@ -83,7 +83,7 @@ class RefreshTokenServiceTest {
         assertThat(emitido.rawToken()).isNotBlank();
         assertThat(emitido.ttl()).isEqualTo(Duration.ofMinutes(TOKEN_TTL_MIN));
 
-        verify(valueOps).set(startsWith("refresh:token:"), any(RefreshDadosToken.class),
+        verify(valueOps).set(startsWith("refresh:token:"), any(DadosRefreshToken.class),
                 eq(Duration.ofMinutes(TOKEN_TTL_MIN)));
         verify(setOps).add(startsWith("refresh:family:"), anyString());
         verify(setOps).add(eq("refresh:user:" + usuarioId), anyString());
@@ -94,27 +94,41 @@ class RefreshTokenServiceTest {
     @DisplayName("rotacionar consome o token ativo, marca-o como rotacionado e emite um novo")
     void rotacionarEmiteNovoToken() {
         UUID familiaId = UUID.randomUUID();
-        when(valueOps.get(anyString())).thenReturn(dados(RefreshDadosToken.Status.ATIVO, familiaId));
-        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        mapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
-        mapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATE_KEYS_AS_TIMESTAMPS);
-        com.fasterxml.jackson.databind.ObjectWriter writer = mapper.writerFor(RefreshDadosToken.class);
-        String json = "{\"usuarioId\":\"" + usuarioId + "\",\"familiaId\":\"" + familiaId + "\",\"status\":\"ATIVO\",\"ip\":\"127.0.0.1\",\"agenteUsuario\":\"JUnit\",\"emitidoEm\":\"" + java.time.Instant.now().toString() + "\"}";
-        try {
-            RefreshDadosToken d = dados(RefreshDadosToken.Status.ATIVO, familiaId);
-            json = writer.writeValueAsString(d);
-        } catch (Exception e) {
-        }
-        org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<RefreshDadosToken> ser =
-                new org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<>(mapper, RefreshDadosToken.class);
-        lenient().doReturn(ser).when(tokenTemplate).getValueSerializer();
-        when(tokenTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+        when(valueOps.get(anyString())).thenReturn(dados(DadosRefreshToken.Status.ATIVO, familiaId));
+        when(setTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
                 any(java.util.List.class), any(Object[].class))).thenReturn(1L);
 
         RefreshTokenEmitido novo = service.rotacionar("token-bruto", "127.0.0.1", "JUnit");
 
         assertThat(novo.rawToken()).isNotBlank();
         assertThat(novo.rawToken()).isNotEqualTo("token-bruto");
+
+        org.mockito.ArgumentCaptor<Object[]> argvCaptor =
+                org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(setTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                any(java.util.List.class), argvCaptor.capture());
+
+        Object[] argv = argvCaptor.getValue();
+        assertThat(argv).hasSize(4);
+        assertThat(argv[0]).isEqualTo(String.valueOf(GRACE_MS));
+        assertThat(argv[1]).isEqualTo(String.valueOf(Duration.ofMinutes(TOKEN_TTL_MIN).toMillis()));
+        assertThat((String) argv[2]).doesNotStartWith("\"");
+        assertThat((String) argv[3]).startsWith("{").doesNotStartWith("\"{");
+        verify(tokenTemplate, never()).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                any(java.util.List.class), any(Object[].class));
+    }
+
+    @Test
+    @DisplayName("rotacionar com argumentos inválidos lança IllegalStateException")
+    void rotacionarArgumentosInvalidosLancaIllegalState() {
+        UUID familiaId = UUID.randomUUID();
+        when(valueOps.get(anyString())).thenReturn(dados(DadosRefreshToken.Status.ATIVO, familiaId));
+        when(setTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+                any(java.util.List.class), any(Object[].class))).thenReturn(-1L);
+
+        assertThatThrownBy(() -> service.rotacionar("token-bruto", "127.0.0.1", "JUnit"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Configuração");
     }
 
     @Test
@@ -131,14 +145,8 @@ class RefreshTokenServiceTest {
     @DisplayName("reuse de token rotacionado revoga a família e lança RefreshTokenReuseException")
     void reuseRevogaFamilia() {
         UUID familiaId = UUID.randomUUID();
-        when(valueOps.get(anyString())).thenReturn(dados(RefreshDadosToken.Status.ATIVO, familiaId));
-        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        mapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
-        mapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATE_KEYS_AS_TIMESTAMPS);
-        org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<RefreshDadosToken> ser =
-                new org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<>(mapper, RefreshDadosToken.class);
-        lenient().doReturn(ser).when(tokenTemplate).getValueSerializer();
-        when(tokenTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+        when(valueOps.get(anyString())).thenReturn(dados(DadosRefreshToken.Status.ATIVO, familiaId));
+        when(setTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
                 any(java.util.List.class), any(Object[].class))).thenReturn(2L);
 
         assertThatThrownBy(() -> service.rotacionar("token-bruto", "127.0.0.1", "JUnit"))
@@ -148,7 +156,7 @@ class RefreshTokenServiceTest {
     @Test
     @DisplayName("validar token ativo resolve o usuário")
     void validarTokenAtivoRetornaUsuario() {
-        when(valueOps.get(anyString())).thenReturn(dados(RefreshDadosToken.Status.ATIVO, UUID.randomUUID()));
+        when(valueOps.get(anyString())).thenReturn(dados(DadosRefreshToken.Status.ATIVO, UUID.randomUUID()));
         when(usuarioRepository.findById(usuarioId)).thenReturn(Optional.of(usuario));
 
         assertThat(service.validar("token-bruto")).isEqualTo(usuario);
@@ -158,7 +166,7 @@ class RefreshTokenServiceTest {
     @DisplayName("validar token rotacionado lança InvalidRefreshTokenException")
     void validarTokenRotacionadoLancaInvalid() {
         when(valueOps.get(anyString()))
-                .thenReturn(dados(RefreshDadosToken.Status.ROTACIONADO, UUID.randomUUID()));
+                .thenReturn(dados(DadosRefreshToken.Status.ROTACIONADO, UUID.randomUUID()));
 
         assertThatThrownBy(() -> service.validar("token-bruto"))
                 .isInstanceOf(InvalidRefreshTokenException.class);
@@ -182,15 +190,9 @@ class RefreshTokenServiceTest {
     @DisplayName("rotacao concorrente com mesmo token: apenas um sucesso, outro e reuse")
     void rotacaoConcorrenteMesmoToken() throws Exception {
         UUID familiaId = UUID.randomUUID();
-        when(valueOps.get(anyString())).thenReturn(dados(RefreshDadosToken.Status.ATIVO, familiaId));
-        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        mapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
-        mapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATE_KEYS_AS_TIMESTAMPS);
-        org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<RefreshDadosToken> ser =
-                new org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<>(mapper, RefreshDadosToken.class);
-        lenient().doReturn(ser).when(tokenTemplate).getValueSerializer();
+        when(valueOps.get(anyString())).thenReturn(dados(DadosRefreshToken.Status.ATIVO, familiaId));
         java.util.concurrent.atomic.AtomicInteger chamadas = new java.util.concurrent.atomic.AtomicInteger(0);
-        when(tokenTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+        when(setTemplate.execute(any(org.springframework.data.redis.core.script.RedisScript.class),
                 any(java.util.List.class), any(Object[].class))).thenAnswer(invocation -> {
                     int c = chamadas.incrementAndGet();
                     if (c == 1) {
@@ -251,7 +253,15 @@ class RefreshTokenServiceTest {
         assertThat(reuses).isEqualTo(1);
     }
 
-    private RefreshDadosToken dados(RefreshDadosToken.Status status, UUID familiaId) {
-        return new RefreshDadosToken(usuarioId, familiaId, status, "127.0.0.1", "JUnit", Instant.now());
+    private org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<DadosRefreshToken> serializer() {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        mapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        mapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATE_KEYS_AS_TIMESTAMPS);
+        return new org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer<>(
+                mapper, DadosRefreshToken.class);
+    }
+
+    private DadosRefreshToken dados(DadosRefreshToken.Status status, UUID familiaId) {
+        return new DadosRefreshToken(usuarioId, familiaId, status, "127.0.0.1", "JUnit", Instant.now());
     }
 }
