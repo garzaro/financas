@@ -4,6 +4,7 @@ package com.cleber.financas.security;
 import java.util.List;
 
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -39,15 +40,13 @@ public class SecurityUserDetailsService implements UserDetailsService {
                 .findByEmail(username)
                 .orElseThrow(() ->
                         new UsernameNotFoundException("usuário não encontrado!!!"));
-        if (usuarioEncontrado == null) {
-            throw new UsernameNotFoundException("username " + username + " is not found");
-        }
+
         /**deve retornar aviso de usuario disable aqui - ver conta expira depois**/
-        return new UsuarioAutenticado(
-                usuarioEncontrado.getUuid(),
-                usuarioEncontrado.getEmail(),
-                usuarioEncontrado.getSenha(),
-                Boolean.TRUE.equals(usuarioEncontrado.getIsAtivo()),
-                List.of(new SimpleGrantedAuthority("USER")));
+        return User.builder()
+                .username(usuarioEncontrado.getEmail())
+                .password(usuarioEncontrado.getSenha())
+                .disabled(!Boolean.TRUE.equals(usuarioEncontrado.getIsAtivo()))
+                .authorities(List.of(new SimpleGrantedAuthority("ROLE_USER")))
+                .build();
     }
 }
