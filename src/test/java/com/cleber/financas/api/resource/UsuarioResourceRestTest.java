@@ -244,11 +244,10 @@ public class UsuarioResourceRestTest {
 
     @Test
     public void deveTrocarSenhaComSucessoRetornando204() throws Exception {
-        UUID usuarioUuid = UUID.randomUUID();
-        com.cleber.financas.security.UsuarioAutenticado usuarioAutenticado =
-                new com.cleber.financas.security.UsuarioAutenticado(
-                        usuarioUuid,
-                        "cleber@gmail.com",
+        String emailAutenticado = "cleber@gmail.com";
+        org.springframework.security.core.userdetails.User usuarioAutenticado =
+                new org.springframework.security.core.userdetails.User(
+                        emailAutenticado,
                         "senhaAtual",
                         java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))
                 );
@@ -272,7 +271,7 @@ public class UsuarioResourceRestTest {
             mvc.perform(requisicao)
                     .andExpect(MockMvcResultMatchers.status().isNoContent());
 
-            Mockito.verify(usuarioService).trocarSenha(usuarioUuid, "senhaAtual123", "novaSenha123");
+            Mockito.verify(usuarioService).trocarSenha(emailAutenticado,"senhaAtual123", "novaSenha123");
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.clearContext();
         }
@@ -280,11 +279,10 @@ public class UsuarioResourceRestTest {
 
     @Test
     public void deveRetornarBadRequestAoTrocarSenhaComSenhaAtualIncorreta() throws Exception {
-        UUID usuarioUuid = UUID.randomUUID();
-        com.cleber.financas.security.UsuarioAutenticado usuarioAutenticado =
-                new com.cleber.financas.security.UsuarioAutenticado(
-                        usuarioUuid,
-                        "cleber@gmail.com",
+        String emailAutenticado = "cleber@gmail.com";
+        org.springframework.security.core.userdetails.User usuarioAutenticado =
+                new org.springframework.security.core.userdetails.User(
+                        emailAutenticado,
                         "senhaAtual",
                         java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))
                 );
@@ -298,7 +296,7 @@ public class UsuarioResourceRestTest {
                     new com.cleber.financas.api.dto.AlterarSenhaDTO("senhaIncorreta", "novaSenha123");
 
             Mockito.doThrow(new com.cleber.financas.exception.ErroValidacaoException("A senha atual informada está incorreta"))
-                    .when(usuarioService).trocarSenha(usuarioUuid, "senhaIncorreta", "novaSenha123");
+                    .when(usuarioService).trocarSenha(emailAutenticado,"senhaIncorreta", "novaSenha123");
 
             String json = new ObjectMapper().writeValueAsString(dto);
 
@@ -317,11 +315,10 @@ public class UsuarioResourceRestTest {
 
     @Test
     public void deveRetornarBadRequestQuandoDtoDeTrocaDeSenhaInvalido() throws Exception {
-        UUID usuarioUuid = UUID.randomUUID();
-        com.cleber.financas.security.UsuarioAutenticado usuarioAutenticado =
-                new com.cleber.financas.security.UsuarioAutenticado(
-                        usuarioUuid,
-                        "cleber@gmail.com",
+        String emailAutenticado = "cleber@gmail.com";
+        org.springframework.security.core.userdetails.User usuarioAutenticado =
+                new org.springframework.security.core.userdetails.User(
+                        emailAutenticado,
                         "senhaAtual",
                         java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))
                 );
