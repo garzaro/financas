@@ -109,11 +109,11 @@ public class UsuarioServiceImplTest {
 
     @Test
     public void deveLancarErroQuandoUsuarioNaoEncontradoAoTrocarSenha() {
-        java.util.UUID usuarioId = java.util.UUID.randomUUID();
-        Mockito.when(repository.findById(usuarioId)).thenReturn(java.util.Optional.empty());
+        String email = "teste@teste.com";
+        Mockito.when(repository.findByEmail(email)).thenReturn(java.util.Optional.empty());
 
         Throwable exception = Assertions.catchThrowable(() ->
-                service.trocarSenha(usuarioId, "senhaAtual", "novaSenha"));
+                service.trocarSenha(email, "senhaAtual", "novaSenha"));
 
         Assertions.assertThat(exception)
                 .isInstanceOf(ErroValidacaoException.class)
@@ -123,12 +123,13 @@ public class UsuarioServiceImplTest {
     @Test
     public void deveLancarErroQuandoSenhaAtualNaoBaterAoTrocarSenha() {
         java.util.UUID usuarioId = java.util.UUID.randomUUID();
+        String email = "teste@teste.com";
         Usuario usuario = Usuario.builder().uuid(usuarioId).senha("hashAntigo").build();
-        Mockito.when(repository.findById(usuarioId)).thenReturn(java.util.Optional.of(usuario));
+        Mockito.when(repository.findByEmail(email)).thenReturn(java.util.Optional.of(usuario));
         Mockito.when(passwordEncoder.matches("senhaIncorreta", "hashAntigo")).thenReturn(false);
 
         Throwable exception = Assertions.catchThrowable(() ->
-                service.trocarSenha(usuarioId, "senhaIncorreta", "novaSenha"));
+                service.trocarSenha(email, "senhaIncorreta", "novaSenha"));
 
         Assertions.assertThat(exception)
                 .isInstanceOf(ErroValidacaoException.class)
@@ -139,12 +140,14 @@ public class UsuarioServiceImplTest {
     @Test
     public void deveTrocarSenhaComSucessoERevogarSessoes() {
         java.util.UUID usuarioId = java.util.UUID.randomUUID();
+        String email = "teste@teste.com";
         Usuario usuario = Usuario.builder().uuid(usuarioId).senha("hashAntigo").build();
+        Mockito.when(repository.findByEmail(email)).thenReturn(java.util.Optional.of(usuario));
         Mockito.when(repository.findById(usuarioId)).thenReturn(java.util.Optional.of(usuario));
         Mockito.when(passwordEncoder.matches("senhaCorreta", "hashAntigo")).thenReturn(true);
         Mockito.when(passwordEncoder.encode("novaSenha")).thenReturn("hashNovo");
 
-        service.trocarSenha(usuarioId, "senhaCorreta", "novaSenha");
+        service.trocarSenha(email, "senhaCorreta", "novaSenha");
 
         Assertions.assertThat(usuario.getSenha()).isEqualTo("hashNovo");
         Mockito.verify(repository).save(usuario);
