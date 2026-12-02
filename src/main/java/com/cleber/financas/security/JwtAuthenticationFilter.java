@@ -2,36 +2,61 @@ package com.cleber.financas.security;
 
 import java.io.IOException;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.cleber.financas.service.JwtService;
 
-import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
+
+/**
+ * Filtro de autenticação JWT executado uma vez por requisição.
+ * Intercepta cada requisição HTTP, antes do processamento pelo controller, para
+ *  extrair e validar o token JWT do cabeçalho Authorization e estabelecer a
+ * identidade do usuário no contexto de segurança do Spring Security.
+ *
+ * <p>Verifica o cabeçalho {@code Authorization}, extrai o token {@code Bearer},
+ * valida o token com {@link JwtService}, carrega o usuário correspondente via
+ * {@link UserDetailsService} e, quando autenticado e habilitado, registra o
+ * {@link UsernamePasswordAuthenticationToken} no {@link SecurityContextHolder}.
+ * Requisições sem token ou com token inválido seguem o fluxo sem autenticação,
+ * limpando o contexto de segurança quando necessário.</p>
+ *
+ * Em linhas gerais ele intercepta a requisição, verifica se o token é válido, decodifica e,
+ * caso seja, autentica o usuário que esta dentro do token no contexto de segurança do Spring Security.
+ */
 
 @Component
-@RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
 
-    private static final Logger logger =
-            LoggerFactory.getLogger(JwtAuthenticationFilter.class);
-
     private final JwtService jwtService;
-    private final UserDetailsService userDetailsService;
+
+    private final SecurityUserDetailsService securityUserDetailsService;
+
+     /**cria as depedencias do filtro**/
+    public JwtAuthenticationFilter(
+            JwtService jwtService,
+            SecurityUserDetailsService securityUserDetailsService) {
+        this.jwtService = jwtService;
+        this.securityUserDetailsService = securityUserDetailsService;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String caminho = request.getServletPath();
+        return caminho.equals("/api/auth/refresh")
+                || caminho.equals("/api/auth/login");
+    }
 
     @Override
     protected void doFilterInternal(
@@ -39,7 +64,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             HttpServletResponse response,
             FilterChain filterChain)
             throws ServletException, IOException {
-
+        /**la no frontend quabdo fazer a chamda da api vai um header autorization**/
         String authHeader = request.getHeader("Authorization");
 
         if (authHeader == null || authHeader.isBlank() ||
@@ -56,30 +81,38 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         String jwt = authHeader.substring(BEARER_PREFIX.length()).trim();
 
-        try {
-            String email = jwtService.obterLoginUsuario(jwt); //ja sabe se é válido
-            if (email != null) {
-                UserDetails userDetails = userDetailsService
-                        .loadUserByUsername(email);
-                if (userDetails != null && userDetails.isEnabled()) {
-                    UsernamePasswordAuthenticationToken authToken =
-                            new UsernamePasswordAuthenticationToken(
-                                    userDetails,
-                                    null,
-                                    userDetails.getAuthorities()
-                            );
-                    SecurityContextHolder.getContext().setAuthentication(authToken);
-                }
+        String emailLoggedUser = jwtService.obterLoginUsuario(jwt); //ja sabe se é válido
+        if (emailLoggedUser != null) {
+            //carrega o usuário
+            UserDetails usuarioAutenticado = securityUserDetailsService
+                    .loadUserByUsername(emailLoggedUser);
+
+            if (usuarioAutenticado != null && usuarioAutenticado.isEnabled()) {
+                // transforma num token de autenticação do spring security
+                UsernamePasswordAuthenticationToken user =
+                        new UsernamePasswordAuthenticationToken(
+                                usuarioAutenticado,
+                                null, //credential pode ser nula
+                                usuarioAutenticado.getAuthorities()
+                        );
+                // cria a autentica e registra o token no contexto de segurança do spring security
+                user.setDetails(
+                        new WebAuthenticationDetailsSource().buildDetails(request));
+                // registra o usuário autenticado no contexto de segurança do spring security
+                SecurityContextHolder.getContext().setAuthentication(user);
             }
-        } catch (JwtException | IllegalArgumentException | AuthenticationException ex) {
-            logger.debug("Não autenticado via access token", ex);
-            SecurityContextHolder.clearContext();
-        } catch (Exception ex) {
-            logger.debug("Não autenticado via access token", ex);
-            SecurityContextHolder.clearContext();
         }
 
         filterChain.doFilter(request, response);
     }
 }
 
+
+// NÃO USAR
+//catch (JwtException | IllegalArgumentException | AuthenticationException ex) {
+//             logger.debug("Não autenticado via access token", ex);
+//             SecurityContextHolder.clearContext();
+//         } catch (Exception ex) {
+//             logger.debug("Não autenticado via access token", ex);
+//             SecurityContextHolder.clearContext();
+//         }
