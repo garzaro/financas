@@ -14,7 +14,7 @@ public class DefaultRefreshTokenCookieFactory implements RefreshTokenCookieFacto
     private final boolean secure;
 
     public DefaultRefreshTokenCookieFactory(
-            @Value("${app.cookie.secure:true}") boolean secure) {
+            @Value("${app.cookie.secure}") boolean secure) { //true em produção, sirva o frontend e a API por HTTPS. Mantenha Secure em produção.
         this.secure = secure;
     }
 
