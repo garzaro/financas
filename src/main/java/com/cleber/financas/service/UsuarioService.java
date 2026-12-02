@@ -29,10 +29,12 @@ public interface UsuarioService {
 
     Optional<Usuario> obterUsuarioPorId(UUID uuid);
 
+    Optional<Usuario> obterUsuarioPorEmail(String email);
+
     Optional<Usuario> obterUsuarioPorCpf(String cpf);
 
     /* trocar a senha do usuario autenticado conferindo a senha atual */
-    void trocarSenha(UUID usuarioId, String senhaAtual, String novaSenha);
+    void trocarSenha(String email, String senhaAtual, String novaSenha);
 
     /* metodo comum para codificar nova senha, persistir e revogar todas as sessoes */
     void alterarSenha(UUID usuarioId, String novaSenha);
