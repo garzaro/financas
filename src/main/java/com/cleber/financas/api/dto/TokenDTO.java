@@ -1,7 +1,10 @@
 package com.cleber.financas.api.dto;
 
 import lombok.*;
-/**construindo o token e retornando la para o usuario**/
+/**
+ * construindo o token e retornando la para o
+ * usuario que esta se autenticando
+ * **/
 @Getter
 @Setter
 @AllArgsConstructor
