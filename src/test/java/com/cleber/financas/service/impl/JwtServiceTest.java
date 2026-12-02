@@ -80,6 +80,7 @@ class JwtServiceTest {
         String token = jwtService.gerarToken(usuario, java.util.List.of("ROLE_USER"));
         String adulterado = token.substring(0, token.length() - 3) + "XYZ";
 
+        assertThat(jwtService.isTokenValido(adulterado)).isFalse();
         assertThatThrownBy(() -> jwtService.obterLoginUsuario(adulterado))
                 .isInstanceOf(RuntimeException.class);
     }
@@ -97,8 +98,15 @@ class JwtServiceTest {
                 .signWith(outraChave)
                 .compact();
 
+        assertThat(jwtService.isTokenValido(token)).isFalse();
         assertThatThrownBy(() -> jwtService.obterLoginUsuario(token))
                 .isInstanceOf(RuntimeException.class);
+    }
+
+    @Test
+    @DisplayName("retorna falso para token malformado")
+    void deveRetornarFalsoParaTokenMalformado() {
+        assertThat(jwtService.isTokenValido("nao-e-um-jwt")).isFalse();
     }
 
     @Test
