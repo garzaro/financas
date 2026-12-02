@@ -8,7 +8,7 @@ import java.util.UUID;
  * novoStatus ROTATED -> token já foi trocado; se apresentado novamente,
  *                   é sinal de reuse (token roubado) -> revoga a família inteira.
  */
-public record RefreshDadosToken(
+public record DadosRefreshToken(
         UUID usuarioId,
         UUID familiaId,
         Status status,
@@ -18,8 +18,8 @@ public record RefreshDadosToken(
 ) {
     public enum Status { ATIVO, ROTACIONADO }
 
-    public RefreshDadosToken comStatus(Status novoStatus) {
-        return new RefreshDadosToken(
+    public DadosRefreshToken comStatus(Status novoStatus) {
+        return new DadosRefreshToken(
                 usuarioId,
                 familiaId,
                 novoStatus,
