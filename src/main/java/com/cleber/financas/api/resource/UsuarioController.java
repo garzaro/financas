@@ -12,7 +12,6 @@ import com.cleber.financas.api.dto.*;
 import com.cleber.financas.exception.ErroDeAutenticacao;
 import com.cleber.financas.exception.RegraDeNegocioException;
 import com.cleber.financas.model.entity.Usuario;
-import com.cleber.financas.security.UsuarioAutenticado;
 import com.cleber.financas.service.JwtService;
 import com.cleber.financas.service.LancamentoService;
 import com.cleber.financas.service.UsuarioService;
@@ -24,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.User;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -86,42 +86,56 @@ public class UsuarioController {
                 httpRequest.getHeader("User-Agent")
 
         );
-
+        //Este trecho cria um cookie HTTP de refresh token:
+        var refresh = resultado.refresh();
         ResponseCookie cookie = cookieFactory
-                .buildSet(resultado.refresh().rawToken(), resultado.refresh().ttl());
+                //retorna o objeto com os dados do refresh token.
+                .buildSet(refresh.rawToken(), refresh.ttl()); //tempo de vidA
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
                 .body(resultado.tokens());
     }
 
-
-//CONTINUAR COM A ULTIMA ANSLISE QUE ESTA NO CLAUDE, ESTAVA MONTANDO O PROMPT MAS ACABOU OS CREDITOS
-//            DEPOIS ANALISAR O QUE FOI CRIADO NA TROCA DE SENHA E AS OUTRAS CLASSES RECUPERDAS E OUTRAS QUE FORA CRIADAS
-//            EM FIM DAR UMA VISITADA NO PROJETO TODO
     /** Rotaciona o refresh token (cookie) e emite novo access token. */
     @PostMapping("/refresh")
     public ResponseEntity<TokenResponseDTO> refresh(
-            @CookieValue(name = RefreshTokenCookieFactory.COOKIE_NAME, required = false)
+            @CookieValue(name = RefreshTokenCookieFactory
+                    .COOKIE_NAME,
+                    required = false
+            )
             String refreshTokenAntigo,
-            HttpServletRequest request) {
-
+            HttpServletRequest request
+    ) {
         if (refreshTokenAntigo == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .build();
         }
 
-        RefreshTokenEmitido emitido = refreshTokenService.rotacionar(
-                refreshTokenAntigo, request.getRemoteAddr(), request.getHeader("User-Agent"));
+        RefreshTokenEmitido emitido = refreshTokenService
+                .rotacionar(
+                        refreshTokenAntigo,
+                        request.getRemoteAddr(),
+                        request.getHeader("User-Agent")
+        );
 
-        Usuario usuario = refreshTokenService.validar(emitido.rawToken());
-        String accessTokenNovo = jwtService.gerarToken(usuario, List.of("USER"));
+        Usuario usuario = refreshTokenService
+                .validar(emitido.rawToken());
+        String accessTokenNovo = jwtService
+                .gerarToken(usuario,
+                        List.of("USER")
+                );
 
         ResponseCookie cookie = cookieFactory
                 .buildSet(emitido.rawToken(), emitido.ttl());
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(new TokenResponseDTO(accessTokenNovo, "Bearer", usuario.getNomeUsuario()));
+                .body(new TokenResponseDTO(
+                        accessTokenNovo, "Bearer",
+                        usuario.getNomeUsuario()
+                ));
     }
 
     /** Revoga todas as sessões do usuário e limpa o cookie. */
@@ -143,14 +157,10 @@ public class UsuarioController {
     /** Altera a senha do usuário autenticado e revoga todas as suas sessões ativas. */
     @PostMapping("/trocar-senha")
     public ResponseEntity<Void> trocarSenha(
-            @AuthenticationPrincipal UsuarioAutenticado usuarioAutenticado,
+            @AuthenticationPrincipal User usuarioAutenticado,
             @RequestBody @Valid AlterarSenhaDTO dto) {
 
-        if (usuarioAutenticado == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-
-        usuarioService.trocarSenha(usuarioAutenticado.getUsuarioUuid(), dto.senhaAtual(), dto.novaSenha());
+        usuarioService.trocarSenha(usuarioAutenticado.getUsername(), dto.senhaAtual(), dto.novaSenha());
         return ResponseEntity.noContent().build();
     }
 
