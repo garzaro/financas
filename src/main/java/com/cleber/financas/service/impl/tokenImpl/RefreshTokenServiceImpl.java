@@ -2,7 +2,7 @@ package com.cleber.financas.service.impl.tokenImpl;
 
 import com.cleber.financas.exception.InvalidRefreshTokenException;
 import com.cleber.financas.exception.RefreshTokenReuseException;
-import com.cleber.financas.api.dto.RefreshDadosToken;
+import com.cleber.financas.api.dto.DadosRefreshToken;
 import com.cleber.financas.model.entity.Usuario;
 import com.cleber.financas.model.repository.UsuarioRepository;
 import com.cleber.financas.service.token.RefreshTokenEmitido;
@@ -39,7 +39,7 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
     private static final String FAMILIA_PREFIX = "refresh:family:";
     private static final String USUARIO_PREFIX = "refresh:user:";
 
-    private final RedisTemplate<String, RefreshDadosToken> tokenTemplate;
+    private final RedisTemplate<String, DadosRefreshToken> tokenTemplate;
     private final StringRedisTemplate setTemplate;
     private final UsuarioRepository usuarioRepository;
     private final Duration tokenTtl;
@@ -48,7 +48,7 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
     private final RedisScript<Long> refreshRotationScript;
 
     public RefreshTokenServiceImpl(
-            RedisTemplate<String, RefreshDadosToken> refreshTokenRedisTemplate,
+            RedisTemplate<String, DadosRefreshToken> refreshTokenRedisTemplate,
             StringRedisTemplate stringRedisTemplate,
             UsuarioRepository usuarioRepository,
             RedisScript<Long> refreshRotationScript,
@@ -74,7 +74,7 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
         String hashAntigo = hash(tokenAntigo);
         String chaveAntiga = TOKEN_PREFIX + hashAntigo;
 
-        RefreshDadosToken dadosAntigos = tokenTemplate.opsForValue().get(chaveAntiga);
+        DadosRefreshToken dadosAntigos = tokenTemplate.opsForValue().get(chaveAntiga);
         if (dadosAntigos == null) {
             throw new InvalidRefreshTokenException("Refresh token não encontrado ou expirado");
         }
@@ -85,34 +85,40 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
         String chaveFamilia = FAMILIA_PREFIX + dadosAntigos.familiaId();
         String chaveUsuario = USUARIO_PREFIX + dadosAntigos.usuarioId();
 
-        RefreshDadosToken dadosNovo = new RefreshDadosToken(
+        DadosRefreshToken dadosNovo = new DadosRefreshToken(
                 dadosAntigos.usuarioId(),
                 dadosAntigos.familiaId(),
-                RefreshDadosToken.Status.ATIVO,
+                DadosRefreshToken.Status.ATIVO,
                 ip,
                 agenteUsuario,
                 Instant.now()
         );
 
-        String novoTokenJson = tokenTemplate.getValueSerializer() != null
-                ? new String(((RedisSerializer<RefreshDadosToken>) tokenTemplate.getValueSerializer())
-                .serialize(dadosNovo), java.nio.charset.StandardCharsets.UTF_8)
+        String novoToken = tokenTemplate.getValueSerializer()
+                != null
+                ? new String(((RedisSerializer<DadosRefreshToken>)
+                tokenTemplate.getValueSerializer())
+                .serialize(dadosNovo), StandardCharsets.UTF_8)
                 : null;
-        if (novoTokenJson == null) {
+        if (novoToken == null) {
             throw new IllegalStateException("não encontrado");
         }
 
-        Long resultado = tokenTemplate.execute(
+        Long resultado = setTemplate.execute(
                 refreshRotationScript,
                 Arrays.asList(chaveAntiga, chaveFamilia, chaveUsuario, chaveNova),
                 String.valueOf(graceRotacionado.toMillis()),
                 String.valueOf(tokenTtl.toMillis()),
                 hashNovo,
-                novoTokenJson
+                novoToken
         );
 
         if (resultado == null || resultado == 0) {
             throw new InvalidRefreshTokenException("Refresh token não encontrado ou expirado");
+        }
+        if (resultado == -1) {
+            throw new IllegalStateException(
+                    "Configuração de rotação inválida: argumentos do script");
         }
         if (resultado == 2) {
             throw new RefreshTokenReuseException("Reuse de refresh token detectado - familia inteira revogada");
@@ -127,8 +133,8 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
     @Override
     public Usuario validar(String rawToken) {
         String chave = TOKEN_PREFIX + hash(rawToken); //token bruto
-        RefreshDadosToken dados = tokenTemplate.opsForValue().get(chave);
-        if (dados == null || dados.status() != RefreshDadosToken.Status.ATIVO) {
+        DadosRefreshToken dados = tokenTemplate.opsForValue().get(chave);
+        if (dados == null || dados.status() != DadosRefreshToken.Status.ATIVO) {
             throw new InvalidRefreshTokenException("Refresh token inválido");
         }
         return usuarioRepository.findById(dados.usuarioId())
@@ -139,7 +145,7 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
     @Override
     public void revogarFamilia(String rawToken) {
         String chave = TOKEN_PREFIX + hash(rawToken);
-        RefreshDadosToken dadosToken = tokenTemplate.opsForValue().get(chave);
+        DadosRefreshToken dadosToken = tokenTemplate.opsForValue().get(chave);
         if (dadosToken != null) {
             revogarFamiliaById(dadosToken.familiaId(), dadosToken.usuarioId());
         }
@@ -168,10 +174,10 @@ public class RefreshTokenServiceImpl implements com.cleber.financas.service.toke
         String rawToken = tokenAleatorio();
         String hash = hash(rawToken);
 
-        RefreshDadosToken dadosToken = new RefreshDadosToken(
+        DadosRefreshToken dadosToken = new DadosRefreshToken(
                 usuarioId,
                 familiaId,
-                RefreshDadosToken.Status.ATIVO,
+                DadosRefreshToken.Status.ATIVO,
                 ip,
                 agenteUsuario,
                 Instant.now()
