@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.cleber.financas.model.entity.Usuario;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
@@ -69,7 +70,6 @@ public class JwtServiceImpl implements JwtService {
                 .id(jti)
                 .expiration(expiraEm)
                 .subject(usuario.getEmail())
-                .claim("uuid", usuario.getUuid())
                 .claim("roles", roles)
                 .issuer(ISSUER)
                 .issuedAt(new Date())
@@ -81,6 +81,7 @@ public class JwtServiceImpl implements JwtService {
     public Claims obterClaims(String token) throws ExpiredJwtException {
         return Jwts.parser()
                 .verifyWith(secretKey)
+                .requireIssuer(ISSUER)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
@@ -89,17 +90,17 @@ public class JwtServiceImpl implements JwtService {
     @Override
     public boolean isTokenValido(String token) {
         try {
-            return obterClaims(token)
+            return obterClaims(token) // feito direto sen declaração de variavel e tipo Claims
                     .getExpiration()
                     .after(new Date());
-        } catch (ExpiredJwtException e) {
+        } catch (JwtException | IllegalArgumentException e) {
             return false;
         }
     }
 
     @Override
     public String obterLoginUsuario(String token) {
-        return obterClaims(token)
-                .getSubject();
+        Claims claim = obterClaims(token); //lembrando que obterClaims ja e um Claims
+        return claim.getSubject();
     }
 }
