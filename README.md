@@ -91,6 +91,24 @@ Observação: as credenciais de datasource padrão estão em
 `src/main/resources/application.properties` (localhost:5432, banco `banco`,
 usuário `user`, senha `senha`).
 
+#### Redis
+
+A aplicação usa um único ponto de configuração:
+`spring.data.redis.url=${REDIS_DATA_URL}`.
+
+- Desenvolvimento: `REDIS_DATA_URL=redis://localhost:6379` — o mesmo servidor
+  que o `redis-cli` enxerga em `127.0.0.1:6379`.
+- Produção: URL TLS do Upstash em `REDIS_DATA_URL`, fornecida pelo ambiente e
+  nunca versionada. O `.env` é ignorado pelo Git.
+
+Assim login, refresh token e rate limit falam com o mesmo store. Para
+inspecionar as chaves emitidas em desenvolvimento:
+
+```bash
+redis-cli ping                       # PONG
+redis-cli --scan --pattern 'refresh:*'
+```
+
 ### 4.3 Executar a aplicação
 
 ```bash
