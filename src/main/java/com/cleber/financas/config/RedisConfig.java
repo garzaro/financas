@@ -1,6 +1,6 @@
 package com.cleber.financas.config;
 
-import com.cleber.financas.api.dto.RefreshDadosToken;
+import com.cleber.financas.api.dto.DadosRefreshToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -29,16 +29,16 @@ public class RedisConfig {
      * RefreshDadosToken e quebraria ao tentar serializar uma String.
      */
     @Bean
-    public RedisTemplate<String, RefreshDadosToken> refreshTokenRedisTemplate(
+    public RedisTemplate<String, DadosRefreshToken> refreshTokenRedisTemplate(
             RedisConnectionFactory connectionFactory
     ) {
-        RedisTemplate<String, RefreshDadosToken> template = new RedisTemplate<>();
+        RedisTemplate<String, DadosRefreshToken> template = new RedisTemplate<>();
         template.setConnectionFactory(connectionFactory);
 
         /**configuração - altamente configuravel**/
         StringRedisSerializer chaveSerializr = new StringRedisSerializer(); //para chaves
-        Jackson2JsonRedisSerializer<RefreshDadosToken> valorSerializr =
-                new Jackson2JsonRedisSerializer<>(redisObjectMapper(), RefreshDadosToken.class); //para valores
+        Jackson2JsonRedisSerializer<DadosRefreshToken> valorSerializr =
+                new Jackson2JsonRedisSerializer<>(redisObjectMapper(), DadosRefreshToken.class); //para valores
 
         template.setKeySerializer(chaveSerializr);
         template.setValueSerializer(valorSerializr);
