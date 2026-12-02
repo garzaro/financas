@@ -74,14 +74,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * Escopo avaliado: geração, expiração, refresh após expiração do access, revogação e emissão ao cliente.
  * Metodo: análise estática do código em src/main/java, configuração (application.properties/.env) e testes.
  * Veredito geral
- * NÃO PRONTO para aceitação. O desenho é correto e maduro (rotação com detecção de reuso, hash no servidor, cookies HttpOnly), mas há 1 bloqueador funcional grave (o filtro JWT não autentica), falhas de correção no tratamento de erro/atomicidade e ausência total de testes executáveis. No caminho feliz o fluxo “parece” funcionar, mas não há evidência de aceite e partes centrais estão desligadas.
+ * NÃO PRONTO para aceitação. O desenho é correto e maduro (rotação com detecção de reuso, hash no servidor, cookies HttpOnly), mas ainda há falhas de correção no tratamento de erro/atomicidade e ausência de testes executáveis. O filtro JWT está conectado à cadeia de segurança e contém a lógica de autenticação, mas o fluxo ainda precisa de validação automatizada; não há evidência suficiente de aceite.
  *
  * Placar por critério
  * #	Critério de aceitação	Status	Resumo
  *
  * 1 [x]	Geração de tokens	⚠️	Access e refresh são gerados corretamente;
  *
- * 2 []	Expiração	❌	TTLs corretos, mas o access token não é validado em requisições
+ * 2 []	Expiração	⚠️	TTL configurado; filtro valida o access token e autentica o usuário, mas falta evidência automatizada do fluxo
  * 2.1 [x] Requisição com access token válido → deve autorizar
  * 2.3 [x] Requisição com access token expirado → deve retornar 401 - unauthorized
  * 2.4 [] Requisição sem token em rota protegida → deve retornar 401
@@ -134,16 +134,16 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *
  * [x] ✅ Access: 30 min (efetivo). Refresh: 7 dias (Redis TTL + cookie maxAge).
  *
- * ❌ Bloqueador B1: JwtAuthenticationFilter.doFilterInternal tem to-do o corpo de autenticacao comentado (security/JwtAuthenticationFilter.java:79-118). O filtro apenas chama filterChain.doFilter (linha 120) e nunca popula o SecurityContext. Com .anyRequest().authenticated() (config/SecurityConfig.java:98), os endpoints protegidos retornam 403 e o access token não é validado em nenhuma requisição. Ou seja: a expiração do access token é irrelevante, porque ele nunca é conferido. Isso foi introduzido no commit 59e343e (“refatore JwtAuthenticationFilter…”) — é uma regressão.
+ * ✅ B1 resolvido no código atual: SecurityConfig registra JwtAuthenticationFilter antes de UsernamePasswordAuthenticationFilter. Em cada requisição, o filtro procura o cabeçalho Authorization com Bearer, valida o JWT via JwtService, carrega o usuário e, se estiver habilitado, registra a autenticação no SecurityContext. Sem token ou com token inválido, a cadeia continua sem autenticação; rotas protegidas são rejeitadas pelas regras de autorização, enquanto rotas permitAll podem prosseguir. A configuração define 401 como resposta para requisições não autenticadas. Falta validar esses cenários com testes automatizados.
  *
- * ⚠️ [] isTokenValido (JwtServiceImpl.java:88-105) só captura ExpiredJwtException; MalformedJwtException, assinatura inválida etc. propagam. Também faz verificação manual de data redundante (o parse já valida exp) e não confere o subject do token contra o usuário.
+ * ⚠️ [] isTokenValido (JwtServiceImpl.java:91-99) retorna false para JwtException e IllegalArgumentException, incluindo token malformado e assinatura inválida. A verificação manual de expiração é redundante (o parse já valida exp) e o método não compara o subject com um usuário, pois não recebe um usuário como parâmetro.
  *
  *
  * 3. Refresh após expiração do access — ⚠️
  *
  * [x] ✅ POST /api/auth/refresh está permitAll e isento do filtro (SecurityConfig.java:90, JwtAuthenticationFilter.java:52), lê o cookie, rotaciona e emite novo par (UsuarioController.refresh, linhas 130-159). O desenho atende “renovar após expirar”.
  *
- * ❌ Na prática, após renovar, o novo access token não é aceito nos endpoints protegidos (B1). O fluxo não se fecha.
+ * ⚠️ O novo access token deve ser aceito nas rotas protegidas pelo filtro atual; falta evidência automatizada de que o fluxo completo de refresh e uso do token funciona.
  *
  * ⚠️ [] Em refresh chama-se rotacionar(...) e depois validar(emitido.rawToken()) (linhas 142–146) — uma segunda ida ao Redis desnecessária;
  * rotacionar já poderia devolver o usuário.
@@ -163,7 +163,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *
  * ❌ Access token não pode ser revogado: sem jti/denylist, um token roubado continua válido por até 30 min após o logout. Para “revogação imediata” como critério, isso reprova.
  *
- * ⚠️ [] POST /api/auth/logout exige autenticação (não está em shouldNotFilter). Como o filtro está desligado (B1), o logout retorna 403 sempre. Além disso, se o refresh já expirou, validar lança exceção (401) e o cookie não é limpo.
+ * ⚠️ [] POST /api/auth/logout exige autenticação (não está em shouldNotFilter); o filtro JWT atual estabelece a autenticação para essa rota quando recebe um access token válido. Se o refresh já expirou, validar lança exceção (401) e o cookie não é limpo.
  *
  * ⚠️ [] O set refresh:user:{uuid} não tem TTL (linha 148) — pode crescer indefinidamente se o usuário nunca fizer logout.
  *
@@ -193,7 +193,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * Bloqueadores de aceitação (ordem de prioridade)
  *
  * ID	Bloqueador	Local
- * [] B1	Filtro JWT não autentica (corpo comentado) → access token nunca validado; endpoints protegidos e o próprio logout dão 403	security/JwtAuthenticationFilter.java:79-120
+ * [x] B1 Resolvido no código atual: filtro JWT conectado à cadeia e autentica o usuário no SecurityContext	security/JwtAuthenticationFilter.java:65-114, config/SecurityConfig.java:127
  * [] B2	Suíte de testes não compila + teste de refresh vazio → sem evidência de aceite	test/.../JwtServiceTest.java, RefreshTokenServiceTest.java
  * [] B3	InvalidRefreshTokenException perde a mensagem (super) → 401 com message:null	exception/InvalidRefreshTokenException.java:4
  * [] B4	Reuso lança InvalidRefreshTokenException (401) em vez de RefreshTokenReuseException (403); handler 403 morto	RefreshTokenServiceImpl.java:77
@@ -209,13 +209,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  *
  * [] Sem rate limiting/lockout no login/cadastro.
  *
- * [] Artefatos mortos/duplicados: entidade RefreshToken, TokenStatus, RefreshTokenStatus, RefreshTokenReuseException, UsuarioAutenticado (uuid Long, incompatível com UUID).
+ * [] Artefatos mortos/duplicados: entidade RefreshToken, TokenStatus, RefreshTokenStatus, RefreshTokenReuseException.
  *
  * [] CORS com setAllowCredentials(true) duplicado (inofensivo).
  *
  * Plano de aceitação sugerido
  *
- * [] Corrigir B1 (restaurar validação/autenticação no filtro: extrair subject, loadUserByUsername, setar SecurityContext, tratar Expired/Malformed).
+ * [x] B1 Implementado: validar o JWT, carregar o usuário e registrar a autenticação no SecurityContext; falta cobrir o fluxo com testes automatizados.
  *
  * [] Corrigir B3/B4 (mensagem + exceção de reuso correta e handler 403).
  *
@@ -239,5 +239,3 @@ public class FinancasApplication implements WebMvcConfigurer {
 		SpringApplication.run(FinancasApplication.class, args);
 		}
 	}
-
-
