@@ -173,21 +173,26 @@ public class UsuarioServiceImpl implements UsuarioService {
     }
 
     @Override
+    public Optional<Usuario> obterUsuarioPorEmail(String email) {
+        return usuarioRepository.findByEmail(email);
+    }
+
+    @Override
     public Optional<Usuario> obterUsuarioPorCpf(String cpf) {
         return usuarioRepository.findByCpf(cpf);
     }
 
     @Override
     @Transactional
-    public void trocarSenha(UUID usuarioId, String senhaAtual, String novaSenha) {
-        Usuario usuario = usuarioRepository.findById(usuarioId)
+    public void trocarSenha(String email, String senhaAtual, String novaSenha) {
+        Usuario usuario = obterUsuarioPorEmail(email)
                 .orElseThrow(() -> new ErroValidacaoException("Usuário não encontrado"));
 
         if (!passwordEncoder.matches(senhaAtual, usuario.getSenha())) {
             throw new ErroValidacaoException("A senha atual informada está incorreta");
         }
 
-        alterarSenha(usuarioId, novaSenha);
+        alterarSenha(usuario.getUuid(), novaSenha);
     }
 
     @Override
